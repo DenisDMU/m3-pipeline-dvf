@@ -1,0 +1,47 @@
+name: pipeline-dvf
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      nouveau:
+        description: "Fichier du nouveau lot"
+        default: "dvf_nievre_2026_s1.csv"
+
+permissions:
+  contents: read
+
+jobs:
+  pipeline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-ci.txt
+      - name: Installer l'environnement
+        run: pip install -r requirements-ci.txt
+      - name: Compiler le pipeline
+        run: python pipeline_maj.py --compiler-seulement
+      # TODO 1 : on rejoue tout le pipeline sur la machine neuve. --version-code reçoit le commit complet
+      # ($GITHUB_SHA) : le modèle inscrit dans MLflow est relié au code exact qui l'a produit.
+      # L'entrée du lancement manuel passe par env: (jamais de ${{ }} dans run: : risque d'injection de commande).
+      # Sur un push, inputs.nouveau est vide : on retombe sur le vrai lot 2026.
+      - name: Exécuter le pipeline
+        env:
+          NOUVEAU: ${{ inputs.nouveau || 'dvf_nievre_2026_s1.csv' }}
+        run: python pipeline_maj.py --nouveau "$NOUVEAU" --version-code "$GITHUB_SHA"
+      # TODO 2 : on garde le pipeline compilé et le résumé de la décision, MÊME si l'étape précédente
+      # a échoué (code 1 quand un drift est détecté) : c'est justement là qu'on en a le plus besoin.
+      - name: Conserver les résultats
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: resultats-pipeline
+          path: |
+            pipeline_maj.yaml
+            resultat_pipeline.json
